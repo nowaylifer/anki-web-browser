@@ -11,7 +11,7 @@ from typing import List
 
 from PyQt6.QtCore import *
 from PyQt6.QtGui import QAction, QIcon, QShortcut, QKeySequence
-from PyQt6.QtWebEngineCore import QWebEngineProfile, QWebEngineSettings
+from PyQt6.QtWebEngineCore import QWebEngineProfile, QWebEngineSettings, QWebEngineScript
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtWidgets import *
 
@@ -67,6 +67,22 @@ def _create_profile(anki_profile, parent_wdg):
     profile.setHttpCacheMaximumSize(50 * 1024 * 1024)
     return profile
 
+def _load_user_scripts(profile: QWebEngineProfile):
+    user_scripts_path = os.path.join(profile.persistentStoragePath(), 'User Scripts')
+    if not os.path.exists(user_scripts_path):
+        return
+    
+    for root, _dirs, files in os.walk(user_scripts_path):
+        for file in files:
+            if not file.endswith('.js'):
+                continue
+            script_path = os.path.join(root, file)
+            script = QWebEngineScript()
+            script.setSourceUrl(QUrl.fromLocalFile(script_path))
+            script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+            script.setRunsOnSubFrames(True)
+            profile.scripts().insert(script)
+
 # noinspection PyPep8Naming
 class WebBrowserCore(QVBoxLayout):
     """
@@ -89,6 +105,7 @@ class WebBrowserCore(QVBoxLayout):
         self._setupShortcuts()
 
         self._profile = _create_profile(anki_profile, parent_wdg)
+        _load_user_scripts(self._profile)
 
         self._menuDelegator = AwBrowserMenu(
             [
