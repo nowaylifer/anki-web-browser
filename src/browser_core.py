@@ -22,6 +22,7 @@ from .config.main import config_service as cfg
 from .core import Feedback
 from .exception_handler import exceptionHandler
 from .provider_selection import ProviderSelectionController
+from .image_downloader import ImageDownloader
 
 BLANK_PAGE = """
     <html>
@@ -89,6 +90,8 @@ class WebBrowserCore(QVBoxLayout):
         self._setupShortcuts()
 
         self._profile = _create_profile(anki_profile, parent_wdg)
+        self._image_downloader = ImageDownloader.singleton()
+        self._profile.downloadRequested.connect(self._image_downloader.handle_download_request)
 
         self._menuDelegator = AwBrowserMenu(
             [
@@ -270,6 +273,7 @@ class WebBrowserCore(QVBoxLayout):
         if self._tabs.currentWidget():
             qurl = self._tabs.currentWidget().url()
             self.update_urlbar(qurl, self._tabs.currentWidget())
+            self._image_downloader.set_web_page(self._tabs.currentWidget().page())
 
         self._updateButtons()
 

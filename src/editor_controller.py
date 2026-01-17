@@ -20,6 +20,7 @@ from .browser_context_menu import DataImportListener
 from .config.main import config_service as cfg
 from .core import Feedback
 from .no_selection import NoSelectionResult
+from .image_downloader import ImageDownloader
 
 
 def __assert_consistent_state(editor):
@@ -62,8 +63,9 @@ class EditorController(BaseController, DataImportListener):
 
     def init_configurable_components(self):
         super().init_configurable_components()
-        self._result_handler.create_image_from_url = lambda url: self.current_editor.urlToLink(url)
-
+        self._image_downloader = ImageDownloader.singleton()
+        self._result_handler.create_image_from_url = lambda url, callback: self._image_downloader.url_to_img(url, callback)
+    
     def getCurrentSearch(self) -> List[str]:
         return self._curSearch
 
@@ -142,19 +144,20 @@ class EditorController(BaseController, DataImportListener):
         return self.openInBrowser(value)
 
     def handle_selection(self, field: int, value: any, isUrl=False):
-        imported_content = self._result_handler.handle_selection(value, isUrl)
-        if imported_content is None:
-            Feedback.log("No content was imported")
-            return
-        editor = self.current_editor
+        def on_imported_content(imported_content: Optional[str]):
+            if imported_content is None:
+                Feedback.log("No content was imported")
+                return
+            editor = self.current_editor
 
-        editor.currentField = field
+            editor.currentField = field
 
-        editor.web.eval("focusField(%d);" % field)
-        imported_content = "<br/>" + imported_content # need to keep extra <br>, otherwise div is striped
-        editor.web.eval("setFormat('inserthtml', %s);" % json.dumps(imported_content))
-        Feedback.showInfo("Anki Web Browser: Content imported to note")
+            editor.web.eval("focusField(%d);" % field)
+            imported_content = "<br/>" + imported_content # need to keep extra <br>, otherwise div is striped
+            editor.web.eval("setFormat('inserthtml', %s);" % json.dumps(imported_content))
+            Feedback.showInfo("Anki Web Browser: Content imported to note")
 
+        self._result_handler.handle_selection(value, isUrl, on_imported_content)
     # ---------------------------------- --------------- ---------------------------------
 
     def beforeOpenBrowser(self):

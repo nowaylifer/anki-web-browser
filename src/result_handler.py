@@ -6,10 +6,7 @@
 # ------------------------------------------------
 
 import re
-import base64
-from datetime import datetime
-from random import randint
-from typing import Optional
+from typing import Callable, Optional
 
 from PyQt6.QtCore import QUrl
 from PyQt6.QtGui import QImage
@@ -24,8 +21,6 @@ class ResultHandler:
         Handles actions from the browser, that is, the assignment from the browser to Anki
     """
 
-    _base64Prefix = re.compile(r"(data:image/((\w){3,4});base64,)(.+)")
-
     def __init__(self) -> None:
         self._config = cfgService.getConfig()
 
@@ -33,64 +28,40 @@ class ResultHandler:
     def get_media_location(cls):
         raise NotImplementedError("Method must be replaced")
 
-    def create_image_from_url(self, url: str):
+    def create_image_from_url(self, url: QUrl, callback: Callable[[Optional[str]], None]):
         raise NotImplementedError("Method must be replaced")
 
-    def handle_selection(self, value, isUrl=False) -> Optional[str]:
+    def handle_selection(self, url: QUrl, isUrl: bool, callback: Callable[[Optional[str]], None]):
         """
             Callback from the web browser.
             Invoked when there is a selection coming from the browser. It needs to be delivered to a given field
         """
 
         if isUrl:
-            return self._handle_url_selection(value)
+             self._handle_url_selection(url, callback)
         else:
-            return self._handle_text_selection(value)
+            callback(self._handle_text_selection(url))
 
-    def _handle_url_selection(self, value: QUrl) -> Optional[str]:
+    def _handle_url_selection(self, value: QUrl, callback: Callable[[Optional[str]], None]):
         """
         Imports an image from the link 'value' to the collection.
         Adds this new img tag to the given field in the current note"""
 
         url = value.toString() if value else ''
         Feedback.log("Selected from browser: {} || ".format(url))
+        
+        def on_image_created(img_reference: Optional[str]):
+            if (not img_reference):
+                return None
 
-        img_reference = self._handle_base64_image(url) if self._is_base64(url) \
-            else self.create_image_from_url(url)
+            Feedback.log('handleUrlSelection.imgReference: ' + img_reference)
 
-        if (not img_reference) or not img_reference.startswith('<img'):
-            Feedback.showWarn(
-                'URL invalid! Only URLs with references to image files are supported (ex: http://images.com/any.jpg, any.png)')
-            Feedback.log(img_reference)
-            return None
+            self._process_pos_import(img_reference)
+            result = "<div class='webb_insert'>{}</div>".format(img_reference)
+            callback(result)
 
-        Feedback.log('handleUrlSelection.imgReference: ' + img_reference)
-
-        self._process_pos_import(img_reference)
-        result = "<div class='webb_insert'>{}</div>".format(img_reference)
-        return result
-
-    def _is_base64(self, value: str):
-        return self._base64Prefix.match(value) is not None
-
-    def _handle_base64_image(self, url: str):
-        rgMatch = self._base64Prefix.match(url)
-        byteStr = rgMatch.group(4)
-
-        img_bytes = base64.b64decode(byteStr)
-        extension = rgMatch.group(2)
-        name = datetime.now().strftime('%y-%m-%d-%H-%M-%S') + str(randint(1, 300)) + ('.%s' % extension)
-
-        with open(ResultHandler.get_media_location() + '/' + name, 'wb') as imageFile:
-            Feedback.log("name: " + imageFile.name)
-            imageFile.write(img_bytes)
-
-        return ResultHandler._create_img_tag(name)
-
-    @staticmethod
-    def _create_img_tag(name: str):
-        return '<img src="%s" />' % name
-
+        self.create_image_from_url(value, on_image_created)
+        
     def _process_pos_import(self, img_reference: str):
         img_tag_match = re.compile('<img src="(.+)"( )*/?>').match(img_reference)
 
